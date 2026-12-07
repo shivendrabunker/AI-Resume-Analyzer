@@ -1339,13 +1339,6 @@
     </main>
 
     <script>
-      // =========================================================================
-      // API KEY CONFIGURATION
-      // Paste your Google Gemini API key below before analyzing a resume.
-      // =========================================================================
-      const GEMINI_API_KEY = "AQ.Ab8RN6LWGUEaAJD8k9UohTEV6Vl8R3zyMJ3ioIprpNeTDDCw0A";
-
-      const GEMINI_MODEL = "gemini-3.5-flash-lite";
       const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
       const RING_CIRCUMFERENCE = 2 * Math.PI * 50; // r = 50 -> ~314.159
 
@@ -1617,150 +1610,42 @@
         }
       }
 
-      // Gemini API Request
+      // Server API Request
       async function analyzeWithGemini(targetRole, jobDescription) {
-        const promptSections = [
-          "You are an expert technical recruiter and career coach.",
-          `Evaluate the attached resume specifically for the target job role: "${targetRole}".`,
-        ];
-
-        if (jobDescription) {
-          promptSections.push(
-            "Use the following job description as the primary benchmark for skills, keywords, and experience expectations:\n" +
-              jobDescription
-          );
-        } else {
-          promptSections.push(
-            "Evaluate against industry-standard technical, domain, and impact expectations for this target role."
-          );
-        }
-
-        promptSections.push(
-          "Return a strict JSON object with these exact keys:\n" +
-            "- matchScore: integer from 0 to 100 reflecting realistic fit.\n" +
-            '- scoreLabel: concise fit rating string (e.g. "Strong Match", "Moderate Match", "Needs Tailoring").\n' +
-            "- executiveSummary: 2 to 3 concise sentences summarizing key strengths and overall fit.\n" +
-            "- matchingSkills: array of strings listing relevant skills found in the resume.\n" +
-            "- missingSkills: array of strings listing critical keywords or skills missing for the target role.\n" +
-            '- actionableImprovements: array of 4 to 6 objects, each with "title" (short heading) and "advice" (specific, actionable rewrite or improvement tip referencing the resume).'
-        );
-
-        const parts = [];
-
+        let fileContent = "";
         if (state.fileKind === "pdf") {
-          const base64Data = await readFileAsBase64(state.file);
-          parts.push({
-            inlineData: {
-              mimeType: "application/pdf",
-              data: base64Data,
-            },
-          });
-          parts.push({ text: promptSections.join("\n\n") });
+          fileContent = await readFileAsBase64(state.file);
         } else {
-          const resumeText = (await readFileAsText(state.file)).trim();
-          if (!resumeText) {
+          fileContent = (await readFileAsText(state.file)).trim();
+          if (!fileContent) {
             throw new Error(
               "The uploaded .txt file does not contain readable text."
             );
           }
-          promptSections.push("Resume Content:\n---\n" + resumeText + "\n---");
-          parts.push({ text: promptSections.join("\n\n") });
         }
 
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-          GEMINI_API_KEY.trim()
-        )}`;
-
-        const payload = {
-          contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                matchScore: { type: "INTEGER" },
-                scoreLabel: { type: "STRING" },
-                executiveSummary: { type: "STRING" },
-                matchingSkills: {
-                  type: "ARRAY",
-                  items: { type: "STRING" },
-                },
-                missingSkills: {
-                  type: "ARRAY",
-                  items: { type: "STRING" },
-                },
-                actionableImprovements: {
-                  type: "ARRAY",
-                  items: {
-                    type: "OBJECT",
-                    properties: {
-                      title: { type: "STRING" },
-                      advice: { type: "STRING" },
-                    },
-                    required: ["title", "advice"],
-                  },
-                },
-              },
-              required: [
-                "matchScore",
-                "scoreLabel",
-                "executiveSummary",
-                "matchingSkills",
-                "missingSkills",
-                "actionableImprovements",
-              ],
-            },
-          },
-        };
-
-        const response = await fetch(endpoint, {
+        const response = await fetch("/api/analyze-resume", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            targetRole,
+            jobDescription,
+            fileKind: state.fileKind,
+            fileContent,
+          }),
         });
 
         const data = await response.json().catch(() => null);
 
         if (!response.ok) {
           const apiMsg =
-            data && data.error && data.error.message
-              ? data.error.message
-              : `Gemini API request failed with status ${response.status}.`;
+            data && data.error
+              ? data.error
+              : `Resume analysis failed with status ${response.status}.`;
           throw new Error(apiMsg);
         }
 
-        const rawText =
-          data &&
-          data.candidates &&
-          data.candidates[0] &&
-          data.candidates[0].content &&
-          data.candidates[0].content.parts &&
-          data.candidates[0].content.parts[0] &&
-          data.candidates[0].content.parts[0].text;
-
-        if (!rawText) {
-          throw new Error(
-            "Gemini returned an empty response. Please try again."
-          );
-        }
-
-        const cleanedJson = rawText
-          .trim()
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/```$/i, "")
-          .trim();
-
-        let parsed;
-        try {
-          parsed = JSON.parse(cleanedJson);
-        } catch {
-          throw new Error(
-            "Could not parse structured feedback from Gemini. Please try again."
-          );
-        }
-
-        return normalizeResult(parsed);
+        return normalizeResult(data);
       }
 
       function normalizeResult(raw) {
@@ -2121,17 +2006,6 @@
         if (state.isAnalyzing) return;
 
         hideError();
-
-        if (
-          !GEMINI_API_KEY ||
-          GEMINI_API_KEY.trim() === "" ||
-          GEMINI_API_KEY.trim() === "PASTE_YOUR_API_KEY_HERE"
-        ) {
-          showError(
-            'API key missing: Open index.html and replace "PASTE_YOUR_API_KEY_HERE" at the top of the <script> tag with your Google Gemini API key.'
-          );
-          return;
-        }
 
         if (!state.file) {
           showError(
