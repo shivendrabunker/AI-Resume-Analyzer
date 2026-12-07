@@ -5,7 +5,24 @@ import fs from "fs";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 
-const PORT = Number(process.env.PORT) || 3000;
+function getPort(): number {
+  const portFlagIndex = process.argv.indexOf("--port");
+  if (portFlagIndex !== -1 && process.argv[portFlagIndex + 1]) {
+    const cliPort = Number(process.argv[portFlagIndex + 1]);
+    if (Number.isInteger(cliPort) && cliPort > 0) {
+      return cliPort;
+    }
+  }
+  const envPort = Number(process.env.PORT);
+  if (Number.isInteger(envPort) && envPort > 0 && envPort !== 8080) {
+    return envPort;
+  }
+  return process.env.NODE_ENV === "production" && Number.isInteger(envPort)
+    ? envPort
+    : 3000;
+}
+
+const PORT = getPort();
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
 
 function getAiClient(): GoogleGenAI {

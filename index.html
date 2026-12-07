@@ -1628,7 +1628,15 @@
           }
         }
 
-        const response = await fetch("/api/analyze-resume", {
+        if (window.location.protocol === "file:") {
+          throw new Error(
+            "This app requires the Node/Express server to connect to Gemini. Open it through the app preview URL (http://localhost:3000) rather than opening index.html as a local file."
+          );
+        }
+
+        const apiUrl = new URL("/api/analyze-resume", window.location.origin)
+          .href;
+        const response = await fetch(apiUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1651,13 +1659,13 @@
           if (data && data.error) {
             throw new Error(data.error);
           }
-          if (response.status === 404) {
-            throw new Error(
-              "Analysis endpoint (/api/analyze-resume) returned 404. Please refresh the page so the server can handle the request."
-            );
-          }
+          const bodySnippet = rawBody
+            .replace(/<[^>]+>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 140);
           throw new Error(
-            `Resume analysis failed with status ${response.status}.`
+            `Request to ${response.url || apiUrl} failed with status ${response.status}${bodySnippet ? ` (${bodySnippet})` : ""}.`
           );
         }
 
