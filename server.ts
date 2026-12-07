@@ -6,7 +6,7 @@ import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 
 const PORT = Number(process.env.PORT) || 3000;
-const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -36,9 +36,38 @@ function getHttpStatusFromError(err: unknown): number {
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message) {
+    try {
+      const parsed = JSON.parse(err.message);
+      if (parsed?.error?.message) {
+        return String(parsed.error.message);
+      }
+    } catch {
+      // Not a JSON string, return raw message
+    }
     return err.message;
   }
   return "An unexpected error occurred while analyzing the resume.";
+}
+
+async function generateWithRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries = 2
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      const status = getHttpStatusFromError(err);
+      if ((status === 429 || status === 503) && attempt < maxRetries) {
+        attempt += 1;
+        const delayMs = 600 * Math.pow(2, attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 async function startServer() {
@@ -131,50 +160,52 @@ async function startServer() {
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: { parts },
-        config: {
-          systemInstruction:
-            "You are an expert technical recruiter and career coach. Provide accurate, constructive, evidence-based resume evaluations.",
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              matchScore: { type: Type.INTEGER },
-              scoreLabel: { type: Type.STRING },
-              executiveSummary: { type: Type.STRING },
-              matchingSkills: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              missingSkills: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              actionableImprovements: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    advice: { type: Type.STRING },
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: { parts },
+          config: {
+            systemInstruction:
+              "You are an expert technical recruiter and career coach. Provide accurate, constructive, evidence-based resume evaluations.",
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                matchScore: { type: Type.INTEGER },
+                scoreLabel: { type: Type.STRING },
+                executiveSummary: { type: Type.STRING },
+                matchingSkills: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                missingSkills: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                actionableImprovements: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      advice: { type: Type.STRING },
+                    },
+                    required: ["title", "advice"],
                   },
-                  required: ["title", "advice"],
                 },
               },
+              required: [
+                "matchScore",
+                "scoreLabel",
+                "executiveSummary",
+                "matchingSkills",
+                "missingSkills",
+                "actionableImprovements",
+              ],
             },
-            required: [
-              "matchScore",
-              "scoreLabel",
-              "executiveSummary",
-              "matchingSkills",
-              "missingSkills",
-              "actionableImprovements",
-            ],
           },
-        },
-      });
+        })
+      );
 
       const rawText = (response.text ?? "").trim();
       if (!rawText) {
