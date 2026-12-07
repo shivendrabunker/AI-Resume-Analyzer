@@ -1,0 +1,6 @@
+{
+  "name": "AI Resume Analyzer",
+  "description": "Single-file AI Resume Analyzer powered by Gemini 2.5 Flash to evaluate resume-to-role fit, skill gaps, and actionable improvements.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
