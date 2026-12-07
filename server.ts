@@ -8,14 +8,16 @@ import { GoogleGenAI, Type } from "@google/genai";
 const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_MODEL = "gemini-3.1-flash-lite";
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
+function getAiClient(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
     },
-  },
-});
+  });
+}
 
 interface AnalyzeResumeBody {
   targetRole?: unknown;
@@ -74,6 +76,10 @@ async function startServer() {
   const app = express();
 
   app.use(express.json({ limit: "25mb" }));
+
+  app.get("/api/health", (_req: Request, res: Response) => {
+    res.json({ ok: true, model: GEMINI_MODEL });
+  });
 
   app.post("/api/analyze-resume", async (req: Request, res: Response) => {
     if (!process.env.GEMINI_API_KEY) {
@@ -160,6 +166,7 @@ async function startServer() {
     }
 
     try {
+      const ai = getAiClient();
       const response = await generateWithRetry(() =>
         ai.models.generateContent({
           model: GEMINI_MODEL,
@@ -229,6 +236,10 @@ async function startServer() {
         error: getErrorMessage(err),
       });
     }
+  });
+
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ error: "API route not found." });
   });
 
   if (process.env.NODE_ENV !== "production") {

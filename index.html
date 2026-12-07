@@ -64,6 +64,10 @@
         box-sizing: border-box;
       }
 
+      [hidden] {
+        display: none !important;
+      }
+
       html {
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
@@ -1635,14 +1639,30 @@
           }),
         });
 
-        const data = await response.json().catch(() => null);
+        const rawBody = await response.text();
+        let data = null;
+        try {
+          data = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          data = null;
+        }
 
         if (!response.ok) {
-          const apiMsg =
-            data && data.error
-              ? data.error
-              : `Resume analysis failed with status ${response.status}.`;
-          throw new Error(apiMsg);
+          if (data && data.error) {
+            throw new Error(data.error);
+          }
+          if (response.status === 404) {
+            throw new Error(
+              "Analysis endpoint (/api/analyze-resume) returned 404. Please refresh the page so the server can handle the request."
+            );
+          }
+          throw new Error(
+            `Resume analysis failed with status ${response.status}.`
+          );
+        }
+
+        if (!data) {
+          throw new Error("Server returned an unexpected empty response.");
         }
 
         return normalizeResult(data);
